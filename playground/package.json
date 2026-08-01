@@ -1,0 +1,27 @@
+{
+  "name": "playground",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A Quasar App Extension Playground",
+  "author": "Thorsten <tk@programmierung.deutschehandarbeit.de>",
+  "type": "module",
+  "scripts": {
+    "dev": "quasar dev",
+    "build": "quasar build",
+    "prepare": "quasar prepare --silent",
+    "invoke": "quasar ext invoke @develate/quasar-ext-components",
+    "cycle": "quasar ext uninvoke @develate/quasar-ext-components && quasar ext invoke @develate/quasar-ext-components"
+  },
+  "dependencies": {
+    "@quasar/extras": "^2.0.0",
+    "quasar": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "^5.0.6"
+  },
+  "devDependencies": {
+    "@develate/quasar-app-extension-quasar-ext-components": "workspace:*",
+    "@quasar/app-vite": "catalog:",
+    "@types/node": "^22.19.11"
+  },
+  "productName": "Quasar App Extension Playground"
+}

@@ -1,0 +1,28 @@
+{
+  "name": "quasar-app-components",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A Quasar App Extension Project",
+  "author": "Thorsten <tk@programmierung.deutschehandarbeit.de>",
+  "type": "module",
+  "scripts": {
+    "lint": "oxfmt && oxlint --fix",
+    "lint:check": "oxfmt --check && oxlint",
+    "typecheck": "vue-tsc --noEmit",
+    "dev": "pnpm --filter playground dev",
+    "invoke": "pnpm --filter playground invoke",
+    "cycle": "pnpm --filter playground cycle",
+    "postinstall": "pnpm --filter playground prepare"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.x",
+    "oxlint": "^1.x",
+    "oxlint-tsgolint": "^7.0.2001",
+    "typescript": "^6.0.0",
+    "vue-tsc": "^3.3.3"
+  },
+  "engines": {
+    "node": ">= 26 || ^24 || ^22.12"
+  },
+  "productName": "Quasar App Extension"
+}
