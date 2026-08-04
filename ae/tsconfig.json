@@ -19,5 +19,7 @@
     "noUncheckedIndexedAccess": true
   },
   "include": ["./src/**/*"],
-  "exclude": ["./node_modules"]
+  // Templates are app source, not extension source: they are type-checked in the
+  // playground once installed there (and by whatever app installs them).
+  "exclude": ["./node_modules", "./src/templates"]
 }

@@ -20,9 +20,9 @@ import type {
 
 declare module 'vue-router' {
   interface TypesConfig {
-    ParamParsers:
-      | never
+    _ParamParsers: {}
     RouteNamedMap: import('vue-router/auto-routes').RouteNamedMap
+    _RouteFileInfoMap: import('vue-router/auto-routes')._RouteFileInfoMap
   }
 }
 
@@ -37,12 +37,20 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       Record<never, never>,
       | '//(index)'
+      | '//pop-gesture'
       | '//test1'
       | '//test2'
     >,
     '//(index)': RouteRecordInfo<
       '//(index)',
       '/',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '//pop-gesture': RouteRecordInfo<
+      '//pop-gesture',
+      '/pop-gesture',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -85,15 +93,28 @@ declare module 'vue-router/auto-routes' {
       routes:
         | '/'
         | '//(index)'
+        | '//pop-gesture'
         | '//test1'
         | '//test2'
       views:
         | 'default'
+      pathParamNames:
+        | never
     }
     'src/pages/index/(index).vue': {
       routes:
         | '//(index)'
       views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/index/pop-gesture.vue': {
+      routes:
+        | '//pop-gesture'
+      views:
+        | never
+      pathParamNames:
         | never
     }
     'src/pages/index/test1.vue': {
@@ -101,11 +122,15 @@ declare module 'vue-router/auto-routes' {
         | '//test1'
       views:
         | never
+      pathParamNames:
+        | never
     }
     'src/pages/index/test2.vue': {
       routes:
         | '//test2'
       views:
+        | never
+      pathParamNames:
         | never
     }
     'src/pages/[...path].vue': {
@@ -113,6 +138,8 @@ declare module 'vue-router/auto-routes' {
         | '/[...path]'
       views:
         | never
+      pathParamNames:
+        | 'path'
     }
   }
 

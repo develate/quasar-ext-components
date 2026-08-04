@@ -6,6 +6,8 @@ export default defineConfig({
   ignorePatterns: [
     "**/node_modules/",
     "/ae/src/templates/",
+    // Rendered into the playground by the install script (see oxfmt.config.ts).
+    "/playground/src/components/PopGesture/",
     "/playground/dist/",
     "/playground/quasar.config.*.temporary.compiled*",
     "/playground/.quasar/",

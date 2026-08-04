@@ -1,5 +1,16 @@
 # Quasar App Extension "@develate/quasar-ext-components"
 
+## Components
+
+The components live in `/ae/src/templates/src/components/<Name>/` and are copied
+into the host app by the install script (`api.render("./templates")`), so the
+folder layout under `/ae/src/templates` _is_ the layout they get in the app.
+
+They are deliberately excluded from oxfmt/oxlint and from `/ae/tsconfig.json`:
+they are app source, not extension source, and are type-checked in `/playground`
+once installed there. `/playground/src/components/PopGesture` is therefore
+generated output - edit the template and run `pnpm cycle`, never the copy.
+
 ## Developing
 
 - Use PNPM v11+.
