@@ -243,7 +243,9 @@ pnpm login
 pnpm publish
 ```
 
-The package is published as `@develate/quasar-ext-components`.
+The npm package is published as
+`@develate/quasar-app-extension-quasar-ext-components`. Quasar installs it
+through the shorter extension id `@develate/quasar-ext-components`.
 
 ## License and support
 

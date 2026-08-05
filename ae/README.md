@@ -109,8 +109,10 @@ pnpm run dev
 ```
 
 The template files are the source of truth. Do not edit generated copies under
-`playground/src/components` directly. To publish, update the package version
-and run `pnpm publish` from the `ae/` directory.
+`playground/src/components` directly. The npm package is named
+`@develate/quasar-app-extension-quasar-ext-components`; Quasar installs it
+using the shorter extension id `@develate/quasar-ext-components`. To publish,
+update the package version and run `pnpm publish` from the `ae/` directory.
 
 ## License
 

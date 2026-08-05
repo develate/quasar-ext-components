@@ -1,5 +1,5 @@
 {
-  "name": "@develate/quasar-ext-components",
+  "name": "@develate/quasar-app-extension-quasar-ext-components",
   "version": "0.0.1",
   "description": "A Quasar App Extension",
   "keywords": [
@@ -10,12 +10,22 @@
     "vue",
     "vuejs"
   ],
+  "homepage": "https://github.com/develate/quasar-ext-components#readme",
+  "bugs": "https://github.com/develate/quasar-ext-components/issues",
   "license": "MIT",
   "author": "Thorsten <tk@programmierung.deutschehandarbeit.de>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/develate/quasar-ext-components.git",
+    "directory": "ae"
+  },
   "type": "module",
   "main": "src/index.ts",
   "imports": {
     "#q-app": "@quasar/app-vite"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "@clack/prompts": "^1.4.0"

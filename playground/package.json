@@ -19,7 +19,7 @@
     "vue-router": "^5.0.6"
   },
   "devDependencies": {
-    "@develate/quasar-ext-components": "workspace:*",
+    "@develate/quasar-app-extension-quasar-ext-components": "workspace:*",
     "@quasar/app-vite": "catalog:",
     "@types/node": "^22.19.11"
   },
