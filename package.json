@@ -8,7 +8,7 @@
   "scripts": {
     "lint": "oxfmt && oxlint --fix",
     "lint:check": "oxfmt --check && oxlint",
-    "typecheck": "vue-tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit -p playground/tsconfig.json && vue-tsc --noEmit -p ae/tsconfig.json",
     "dev": "pnpm --filter playground dev",
     "invoke": "pnpm --filter playground invoke",
     "cycle": "pnpm --filter playground cycle",

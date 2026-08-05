@@ -1,12 +1,11 @@
-# Quasar App Extension "@develate/quasar-ext-components"
+# @develate/quasar-ext-components
 
-A small library of Quasar components that are **copied into your app** on install
-rather than imported from `node_modules`. You own the files afterwards: read them,
-tweak them, delete what you do not need.
+This package is a Quasar App Extension that copies app-owned Vue components into
+the host project during installation. It currently provides:
 
-Currently ships:
-
-- **PopGesture** - an iOS-style interactive back-swipe over a stack of panels.
+- **BottomSheet** - named snap points, inline or modal presentation, spring
+  releases, scroll handoff, focus management, and accessibility support.
+- **PopGesture** - interactive back-swipe navigation over a stack of panels.
 
 ## Install
 
@@ -14,90 +13,105 @@ Currently ships:
 quasar ext add @develate/quasar-ext-components
 ```
 
-This renders into your app:
+The extension copies these folders into the host app:
 
 ```
+src/components/BottomSheet/
 src/components/PopGesture/
-├── PopGesture.vue          # the component
-├── usePopGestureEngine.ts  # the pixel engine (no reactivity on the hot path)
-├── types.ts                # public props / expose / engine types
-└── index.ts                # barrel
 ```
 
-If any of those files already exist you are asked per file whether to overwrite
-or skip.
+Import components from the copied app files:
 
-## Uninstall
+```ts
+import { BottomSheet } from "@/components/BottomSheet";
+import { PopGesture } from "@/components/PopGesture";
+```
+
+Uninstalling removes both folders and any edits made to those copied files:
 
 ```bash
 quasar ext remove @develate/quasar-ext-components
 ```
 
-This deletes `src/components/PopGesture` - including any edits you made there.
-
-## PopGesture
+## BottomSheet
 
 ```vue
 <template>
-  <q-page :style-fn="pageStyleFn" class="column no-wrap">
-    <PopGesture ref="popRef" v-model="stack" class="col">
-      <template #default="{ step, index }">
-        <q-toolbar>
-          <q-btn v-if="index > 0" icon="arrow_back" flat dense round @click="back" />
-          <q-toolbar-title>{{ step.title }}</q-toolbar-title>
-        </q-toolbar>
-        <!-- panel content -->
+  <div class="relative-position" style="height: 100dvh">
+    <BottomSheet
+      v-model="open"
+      v-model:step="step"
+      :snap-points="snapPoints"
+      dismissible
+    >
+      <template #default="{ step: activeStep }">
+        <div class="q-pa-md">Current step: {{ activeStep }}</div>
       </template>
-    </PopGesture>
-  </q-page>
+
+      <template #full>
+        <div class="q-pa-md">Content for the full detent.</div>
+      </template>
+    </BottomSheet>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, useTemplateRef } from "vue";
+import { ref } from "vue";
 
-import { PopGesture } from "@/components/PopGesture";
-import type { PopGestureExpose } from "@/components/PopGesture";
+import { BottomSheet } from "@/components/BottomSheet";
+import type { BottomSheetSnapPoint } from "@/components/BottomSheet";
 
-interface Step {
-  id: string;
-  title: string;
-}
-
-const stack = ref<Step[]>([{ id: "root", title: "Root" }]);
-
-// A generic SFC has no constructor type, so annotate with the exposed surface.
-const popRef = useTemplateRef<PopGestureExpose<Step>>("popRef");
-
-function push(step: Step): void {
-  void popRef.value?.push(step);
-}
-
-function back(): void {
-  void popRef.value?.pop();
-}
-
-function pageStyleFn(offset: number): Record<string, string> {
-  return { height: `calc(100dvh - ${offset}px)` };
-}
+const open = ref(true);
+const step = ref("peek");
+const snapPoints: readonly BottomSheetSnapPoint[] = [
+  { name: "peek", height: 96 },
+  { name: "half", height: "50%" },
+  { name: "full", height: "92%" }
+];
 </script>
 ```
 
-Vue owns the stack (which panels exist), the engine owns the pixels. A drag frame
-is three inline style writes - no reactivity, no layout reads, no re-renders.
+Inline mode requires a positioned parent with a definite height. Modal mode is
+enabled with `modal`; it teleports to `teleportTo`, renders a scrim, handles
+focus and Escape, and can lock document scrolling. Snap heights can be pixel
+values, percentages, `px` strings, or `"content"`.
 
-Notes:
+The full API is documented in the copied `BottomSheet.vue` SFC and
+`types.ts`, including props, events, slots, accessibility options, and the
+exposed `open()`, `close()`, `snapTo()`, and `remeasure()` methods.
 
-- **Sizing.** The panels are absolutely stacked, so the *parent* must give the
-  component a definite height (`class="col"` in a flex column, or `fullscreen`).
-- **The swipe is an enhancement, never the only affordance.** Covered panels are
-  `inert`; always render a visible back control too.
-- The SFC header documents the remaining caveats (`history` vs. vue-router, and
-  the iOS Safari edge-swipe conflict).
+## PopGesture
 
-See `types.ts` for the full prop list; the notable ones are `edgeWidth`,
-`fullWidth`, `mouse`, `history`, `fullscreen`, `scroller`, `parallax`,
-`dimOpacity` and the per-frame `progressFn` callback.
+PopGesture uses a stack supplied through `v-model` and exposes `push()` and
+`pop()` methods. Its parent must have a definite height, and the UI should
+also provide a visible back control because the gesture is an enhancement.
 
-## Donate
+See the copied `types.ts` files for the complete public API and the SFC
+headers for behavior and platform caveats.
 
-If you appreciate the work that went into this App Extension, please consider [donating to Quasar](https://donate.quasar.dev).
+## Source and development
+
+The extension source is organized as follows:
+
+- `src/templates/` contains the files copied into the host app.
+- `src/install.ts` invokes `api.render("./templates")`.
+- `src/uninstall.ts` removes the copied component folders.
+- The repository's `playground/` is a local Quasar app for testing the extension.
+
+Use the repository root for development commands:
+
+```bash
+pnpm install
+pnpm run lint:check
+pnpm run typecheck
+pnpm run cycle
+pnpm run dev
+```
+
+The template files are the source of truth. Do not edit generated copies under
+`playground/src/components` directly. To publish, update the package version
+and run `pnpm publish` from the `ae/` directory.
+
+## License
+
+MIT

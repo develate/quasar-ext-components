@@ -8,6 +8,7 @@ import { defineUninstallScript } from "#q-app";
 // can be async
 export default defineUninstallScript(api => {
   // Mirrors what install.ts rendered. Local edits to these files are lost, so the
-  // whole folder goes - not the individual files.
+  // whole folders go - not the individual files.
   api.removePath("src/components/PopGesture");
+  api.removePath("src/components/BottomSheet");
 });

@@ -15,6 +15,7 @@ export default defineInstallScript(api => {
 
   api.onExitLog(
     'PopGesture was copied to "src/components/PopGesture".\n' +
-      '  Use it with: import { PopGesture } from "@/components/PopGesture";'
+      'BottomSheet was copied to "src/components/BottomSheet".\n' +
+      '  Use them with imports from "@/components/PopGesture" and "@/components/BottomSheet".'
   );
 });
