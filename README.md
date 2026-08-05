@@ -243,10 +243,7 @@ pnpm login
 pnpm publish
 ```
 
-The package name is
-`@develate/quasar-app-extension-quasar-ext-components`; the extension is
-installed in applications through the shorter public name
-`@develate/quasar-ext-components`.
+The package is published as `@develate/quasar-ext-components`.
 
 ## License and support
 

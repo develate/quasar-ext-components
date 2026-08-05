@@ -67,7 +67,7 @@ importers:
         specifier: ^5.0.6
         version: 5.2.0(@vue/compiler-sfc@3.5.40)(rolldown@1.2.1)(vite@8.2.0(@types/node@22.20.1)(jiti@2.7.0)(sass-embedded@1.100.0)(sass@1.100.0)(terser@5.49.0)(yaml@2.9.0))(vue@3.5.40(typescript@6.0.3))
     devDependencies:
-      '@develate/quasar-app-extension-quasar-ext-components':
+      '@develate/quasar-ext-components':
         specifier: workspace:*
         version: link:../ae
       '@quasar/app-vite':

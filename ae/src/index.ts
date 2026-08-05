@@ -10,8 +10,6 @@ import { defineIndexScript } from "#q-app";
 // can be async
 export default defineIndexScript(api => {
   api.extendQuasarConf(() => ({
-    boot: [
-      "~@develate/quasar-app-extension-quasar-ext-components/src/runtime/boot.register.ts"
-    ]
+    boot: ["~@develate/quasar-ext-components/src/runtime/boot.register.ts"]
   }));
 });
