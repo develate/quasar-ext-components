@@ -32,6 +32,48 @@ function childOf(panel: HTMLElement, part: string): HTMLElement | null {
   return panel.querySelector<HTMLElement>(`:scope > [data-pg-${part}]`);
 }
 
+/** Input types that never raise a virtual keyboard, so a drag leaves their focus alone. */
+const NON_TEXT_INPUT_TYPES = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+]);
+
+/** `document.activeElement` stops at a shadow host, so descend to the element that really has it. */
+function deepActiveElement(): Element | null {
+  let element: Element | null = document.activeElement;
+  while (element !== null) {
+    const inner = element.shadowRoot?.activeElement ?? null;
+    if (inner === null) break;
+    element = inner;
+  }
+  return element;
+}
+
+function isTextEntry(element: Element | null): element is HTMLElement {
+  if (!(element instanceof HTMLElement)) return false;
+  if (element.isContentEditable) return true;
+  if (element instanceof HTMLTextAreaElement) return true;
+  return element instanceof HTMLInputElement && !NON_TEXT_INPUT_TYPES.has(element.type);
+}
+
+/**
+ * Drop the caret - and with it the virtual keyboard - when the drag takes over.
+ *
+ * Called from beginDrag(), never from pointerdown: until the axis has locked the gesture may still
+ * turn out to be a scroll or a tap, and blurring on every touch would make the keyboard flicker.
+ */
+function blurTextEntry(): void {
+  const element = deepActiveElement();
+  if (isTextEntry(element)) element.blur();
+}
+
 /**
  * The pixel half of PopGesture.
  *
@@ -44,6 +86,8 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
 
   // --- pointer state -------------------------------------------------------
   let activeId: number | null = null;
+  /** The element we re-targeted the pointer to, or null while we hold no capture. */
+  let captureEl: HTMLElement | null = null;
   let axis: 'none' | 'x' = 'none';
   let dragging = false;
   let gestureActive = false;
@@ -61,6 +105,10 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
   let topEl: HTMLElement | null = null;
   let underEl: HTMLElement | null = null;
   let dimEl: HTMLElement | null = null;
+
+  // --- scroll lock ----------------------------------------------------------
+  let lockedScroller: HTMLElement | null = null;
+  let lockedScrollTop = 0;
 
   // --- animation state ------------------------------------------------------
   let anims: Animation[] = [];
@@ -213,6 +261,40 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Scroll lock (layer 1 - holds for the duration of one pop gesture)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Freeze the dragged panel's scroller for the rest of the gesture.
+   *
+   * Once the axis has locked to x, the pop owns the finger: content that keeps scrolling under it
+   * reads as two gestures fighting. `touch-action` cannot do this - browsers latch it at touchstart,
+   * so narrowing `pan-y` to `none` mid-gesture is ignored until the next one. `overflow: hidden`
+   * applies immediately and also stops a vertical scroll the compositor has already begun.
+   *
+   * Only the top panel is locked: every panel below it is `pointer-events: none` from park(), so it
+   * cannot become a scroll target. A consumer-supplied scroller (`scroller: false`) is not ours to
+   * find and stays live.
+   */
+  function lockScroll(): void {
+    if (lockedScroller !== null) return;
+    const scroller = scrollerOf(topEl);
+    if (scroller === null) return;
+    lockedScroller = scroller;
+    lockedScrollTop = scroller.scrollTop;
+    scroller.style.overflowY = 'hidden';
+  }
+
+  function unlockScroll(): void {
+    const scroller = lockedScroller;
+    if (scroller === null) return;
+    lockedScroller = null;
+    scroller.style.overflowY = '';
+    // A non-scrollable box may clamp scrollTop; restore it before anyone reads it as scroll memory.
+    if (scroller.scrollTop !== lockedScrollTop) scroller.scrollTop = lockedScrollTop;
+  }
+
   function clearWillChange(): void {
     if (topEl !== null) topEl.style.willChange = '';
     if (underEl !== null) underEl.style.willChange = '';
@@ -231,6 +313,9 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
     writeFrame();
     for (const anim of anims) anim.cancel();
     anims = [];
+    // Before rememberTopScroll: reading scrollTop off a still-locked scroller could persist a
+    // clamped value and silently wipe the panel's remembered position.
+    unlockScroll();
 
     if (commit) {
       const keys = options.getKeys();
@@ -372,6 +457,8 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
     dragging = true;
     gestureActive = true;
     animating = false;
+    if (cfg.blurOnDrag) blurTextEntry();
+    lockScroll();
     if (topEl !== null) topEl.style.willChange = 'transform';
     if (underEl !== null) underEl.style.willChange = 'transform';
     if (dimEl !== null) dimEl.style.willChange = 'opacity';
@@ -399,17 +486,21 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
   /** Capture can throw when the pointer is no longer active (a race with pointerup, or a synthetic
    *  event). Losing the capture is survivable - the window listeners still deliver the moves. */
   function capturePointer(pointerId: number): void {
+    const root = rootEl;
+    if (root === null) return;
     try {
-      rootEl?.setPointerCapture(pointerId);
+      root.setPointerCapture(pointerId);
+      captureEl = root;
     } catch {
       // ignore
     }
   }
 
   function finishPointer(): void {
-    if (activeId !== null && rootEl !== null && rootEl.hasPointerCapture(activeId)) {
-      rootEl.releasePointerCapture(activeId);
+    if (activeId !== null && captureEl !== null && captureEl.hasPointerCapture(activeId)) {
+      captureEl.releasePointerCapture(activeId);
     }
+    captureEl = null;
     activeId = null;
     axis = 'none';
     samples.length = 0;
@@ -480,7 +571,8 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
 
     pushSample(event);
     // No preventDefault: `touch-action: pan-y` already forbids horizontal panning, and pointermove
-    // is frequently non-cancelable anyway. Backward-only falls out of the clamp.
+    // is frequently non-cancelable anyway. The other axis is handled by the overflow lock that
+    // beginDrag() took, not here. Backward-only falls out of the clamp.
     schedule(clamp(dx / width, 0, 1));
   }
 
@@ -513,6 +605,10 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
 
   function onLostCapture(event: PointerEvent): void {
     if (event.pointerId !== activeId) return;
+    // Touch and pen give the pointerdown target IMPLICIT capture. Re-targeting the pointer to the
+    // root therefore fires lostpointercapture at that descendant, and it bubbles up to this window
+    // listener: our own handover, not a loss. Only the element we captured to can lose the pointer.
+    if (event.target !== captureEl) return;
     abort();
   }
 
@@ -536,6 +632,7 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
     cancelRaf();
     for (const anim of anims) anim.cancel();
     anims = [];
+    unlockScroll();
     park();
     clearWillChange();
     animating = false;
@@ -636,6 +733,7 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
     cancelRaf();
     for (const anim of anims) anim.cancel();
     anims = [];
+    unlockScroll();
     resizeObserver?.disconnect();
     resizeObserver = null;
     motionQuery?.removeEventListener('change', onMotionChange);

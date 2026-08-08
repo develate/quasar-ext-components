@@ -82,6 +82,7 @@ const props = withDefaults(defineProps<PopGestureProps<TStep>>(), {
   edgeWidth: 24,
   fullWidth: false,
   mouse: false,
+  blurOnDrag: true,
   history: false,
   parallax: 0.3,
   dimOpacity: 0.16,
@@ -146,6 +147,7 @@ function getConfig(): PopGestureEngineConfig {
     edgeWidth: props.edgeWidth,
     fullWidth: props.fullWidth,
     mouse: props.mouse,
+    blurOnDrag: props.blurOnDrag,
     parallax: props.parallax,
     dimOpacity: props.dimOpacity,
     duration: props.duration,
@@ -340,8 +342,13 @@ defineExpose<PopGestureExpose<TStep>>({
   min-width: 0;
   min-height: 0;
 
-  touch-action: pan-y; // vertical scroll stays on the compositor, horizontal is delivered to us
-  overscroll-behavior-x: contain; // kills Chrome/Android swipe-navigation
+  // Vertical scroll stays on the compositor until the axis locks to x; from that point the engine
+  // freezes the dragged panel's scroller with overflow:hidden, because touch-action is latched at
+  // touchstart and cannot be narrowed mid-gesture. Horizontal is delivered to us either way.
+  touch-action: pan-y;
+  // x: kills Chrome/Android swipe-navigation. y: once the engine has frozen the panel scroller, a
+  // vertical drift must not chain out of the component and scroll the page instead.
+  overscroll-behavior: contain;
 
   &--fullscreen {
     position: fixed;

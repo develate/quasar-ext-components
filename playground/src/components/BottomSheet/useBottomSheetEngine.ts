@@ -1,5 +1,5 @@
 import { nextTick } from 'vue';
-import { springEasing } from './spring';
+import { springEasing } from '../spring';
 import type {
   BottomSheetEngine,
   BottomSheetEngineConfig,
@@ -25,6 +25,49 @@ const SCROLL_TOP_EPSILON = 1;
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
+}
+
+/** Input types that never raise a virtual keyboard, so a drag leaves their focus alone. */
+const NON_TEXT_INPUT_TYPES = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+]);
+
+/** `document.activeElement` stops at a shadow host, so descend to the element that really has it. */
+function deepActiveElement(): Element | null {
+  let element: Element | null = document.activeElement;
+  while (element !== null) {
+    const inner = element.shadowRoot?.activeElement ?? null;
+    if (inner === null) break;
+    element = inner;
+  }
+  return element;
+}
+
+function isTextEntry(element: Element | null): element is HTMLElement {
+  if (!(element instanceof HTMLElement)) return false;
+  if (element.isContentEditable) return true;
+  if (element instanceof HTMLTextAreaElement) return true;
+  return element instanceof HTMLInputElement && !NON_TEXT_INPUT_TYPES.has(element.type);
+}
+
+/**
+ * Drop the caret - and with it the virtual keyboard - when the drag takes over.
+ *
+ * Called from beginDrag(), never from pointerdown: until ownership is decided the gesture may still
+ * turn out to be a content scroll or a tap, and blurring on every touch would make the keyboard
+ * flicker on the way to a field the user is trying to reach.
+ */
+function blurTextEntry(): void {
+  const element = deepActiveElement();
+  if (isTextEntry(element)) element.blur();
 }
 
 /**
@@ -57,6 +100,8 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
   let scrimEl: HTMLElement | null = null;
 
   let activeId: number | null = null;
+  /** The element we re-targeted the pointer to, or null while we hold no capture. */
+  let captureEl: HTMLElement | null = null;
   let owner: Owner = 'none';
   let contentEligible = false;
   let dragging = false;
@@ -530,6 +575,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     dragging = true;
     gestureActive = true;
     animating = false;
+    if (cfg.blurOnDrag) blurTextEntry();
     if (sheetEl !== null) sheetEl.style.willChange = 'transform';
     if (scrimEl !== null) scrimEl.style.willChange = 'opacity';
     options.onDraggingChange(true);
@@ -553,8 +599,11 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
   }
 
   function capturePointer(pointerId: number): void {
+    const sheet = sheetEl;
+    if (sheet === null) return;
     try {
-      sheetEl?.setPointerCapture(pointerId);
+      sheet.setPointerCapture(pointerId);
+      captureEl = sheet;
     } catch {
       // Capture can race pointerup; window listeners still make that survivable.
     }
@@ -562,13 +611,15 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
 
   function finishPointer(): void {
     const id = activeId;
+    const captured = captureEl;
     activeId = null;
+    captureEl = null;
     owner = 'none';
     contentEligible = false;
     samples.length = 0;
     removePointerListeners();
-    if (id !== null && sheetEl !== null && sheetEl.hasPointerCapture(id)) {
-      sheetEl.releasePointerCapture(id);
+    if (id !== null && captured !== null && captured.hasPointerCapture(id)) {
+      captured.releasePointerCapture(id);
     }
   }
 
@@ -703,7 +754,13 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
   }
 
   function onLostCapture(event: PointerEvent): void {
-    if (event.pointerId === activeId) abort();
+    if (event.pointerId !== activeId) return;
+    // Touch and pen give the pointerdown target (the grab handle, a list row) IMPLICIT capture.
+    // Re-targeting the pointer to the sheet fires lostpointercapture at that descendant and it
+    // bubbles to this window listener: our own handover, not a loss. Only the element we captured
+    // to can actually lose the pointer.
+    if (event.target !== captureEl) return;
+    abort();
   }
 
   function onDragStart(event: Event): void {

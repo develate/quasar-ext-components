@@ -11,4 +11,8 @@ export default defineUninstallScript(api => {
   // whole folders go - not the individual files.
   api.removePath("src/components/PopGesture");
   api.removePath("src/components/BottomSheet");
+  api.removePath("src/components/TabBar");
+  // Shared by BottomSheet and TabBar, so it sits beside the folders rather than in one
+  // of them and has to be removed on its own.
+  api.removePath("src/components/spring.ts");
 });

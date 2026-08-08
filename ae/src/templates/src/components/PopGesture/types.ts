@@ -19,6 +19,14 @@ export interface PopGestureProps<TStep = unknown> {
   fullWidth?: boolean;
   /** Accept mouse drags. Touch and pen are always accepted. */
   mouse?: boolean;
+  /**
+   * Blur the focused element when a swipe takes over, which also dismisses the virtual keyboard.
+   *
+   * Only text entry is blurred - a text-ish `<input>`, a `<textarea>` or a contenteditable host.
+   * Buttons, links and other focusable chrome keep their focus, because blurring those would strand
+   * a keyboard user with nothing focused after an aborted swipe.
+   */
+  blurOnDrag?: boolean;
   /** Push a history entry per `push()` so the browser/Android back button pops. See the SFC docs. */
   history?: boolean;
 
@@ -82,6 +90,7 @@ export interface PopGestureEngineConfig {
   edgeWidth: number;
   fullWidth: boolean;
   mouse: boolean;
+  blurOnDrag: boolean;
   parallax: number;
   dimOpacity: number;
   duration: number;

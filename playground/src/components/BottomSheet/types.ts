@@ -85,6 +85,14 @@ export interface BottomSheetProps {
 
   /** Accept primary-button mouse drags. Touch and pen are always accepted. */
   mouse?: boolean;
+  /**
+   * Blur the focused element when a drag takes over, which also dismisses the virtual keyboard.
+   *
+   * Only text entry is blurred - a text-ish `<input>`, a `<textarea>` or a contenteditable host.
+   * Buttons, links and the drag handle keep their focus, because blurring those would strand a
+   * keyboard user with nothing focused inside the sheet.
+   */
+  blurOnDrag?: boolean;
   /** Ignore pointer input. Programmatic methods remain available. */
   disabled?: boolean;
 
@@ -150,6 +158,7 @@ export interface BottomSheetEngineConfig {
   overscrollBottom: number;
   maxHeightFraction: number;
   mouse: boolean;
+  blurOnDrag: boolean;
   disabled: boolean;
   progressFn: ((y: number, height: number, openFraction: number) => void) | undefined;
 }

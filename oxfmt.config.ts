@@ -10,6 +10,8 @@ export default defineConfig({
     // to the template so `pnpm cycle` never shows up as a diff.
     "/playground/src/components/PopGesture/",
     "/playground/src/components/BottomSheet/",
+    "/playground/src/components/TabBar/",
+    "/playground/src/components/spring.ts",
     "/playground/dist/",
     "/playground/quasar.config.*.temporary.compiled*",
     "/playground/.quasar/",

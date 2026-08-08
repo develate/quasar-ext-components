@@ -9,6 +9,8 @@ export default defineConfig({
     // Rendered into the playground by the install script (see oxfmt.config.ts).
     "/playground/src/components/PopGesture/",
     "/playground/src/components/BottomSheet/",
+    "/playground/src/components/TabBar/",
+    "/playground/src/components/spring.ts",
     "/playground/dist/",
     "/playground/quasar.config.*.temporary.compiled*",
     "/playground/.quasar/",

@@ -16,6 +16,10 @@ export default defineInstallScript(api => {
   api.onExitLog(
     'PopGesture was copied to "src/components/PopGesture".\n' +
       'BottomSheet was copied to "src/components/BottomSheet".\n' +
-      '  Use them with imports from "@/components/PopGesture" and "@/components/BottomSheet".'
+      'TabBar was copied to "src/components/TabBar".\n' +
+      '  Use them with imports from "@/components/PopGesture", "@/components/BottomSheet"\n' +
+      '  and "@/components/TabBar".\n' +
+      '  The shared spring helper lives at "src/components/spring.ts"; BottomSheet and TabBar\n' +
+      "  both import it, so keep it next to the component folders."
   );
 });

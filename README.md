@@ -12,6 +12,9 @@ at runtime.
   locking, scroll handoff, and spring-based release animations.
 - **PopGesture** - an iOS-style interactive back-swipe over a stack of panels,
   with optional history integration and scroll-memory support.
+- **TabBar** - an iOS 26 "Liquid Glass" tab bar: FLIP morphs between item sets,
+  a liquid selection pill, scroll-driven minimize, a built-in search morph, an
+  overflow tab, and an automatic vertical rail on wide viewports.
 
 ## Installation
 
@@ -25,10 +28,11 @@ The install script renders the extension template tree into the app. The
 component files will be available at:
 
 ```
+src/components/spring.ts          Shared sampled spring easing (BottomSheet + TabBar)
+
 src/components/BottomSheet/
 ├── BottomSheet.vue
 ├── index.ts
-├── spring.ts
 ├── types.ts
 └── useBottomSheetEngine.ts
 
@@ -37,10 +41,21 @@ src/components/PopGesture/
 ├── index.ts
 ├── types.ts
 └── usePopGestureEngine.ts
+
+src/components/TabBar/
+├── TabBar.vue
+├── index.ts
+├── types.ts
+└── useTabBarEngine.ts
 ```
 
+`spring.ts` sits beside the component folders rather than inside one of them,
+because BottomSheet and TabBar both import it as `../spring`. Keep it where the
+install script put it, or fix the two import paths.
+
 If a target file already exists, Quasar asks whether it should be overwritten.
-Uninstalling the extension removes both component folders, including local edits:
+Uninstalling the extension removes the three component folders and `spring.ts`,
+including local edits:
 
 ```bash
 quasar ext remove @develate/quasar-ext-components
@@ -107,6 +122,9 @@ Important BottomSheet notes:
   `remeasure()` methods for programmatic control.
 - The component keeps its layout alive while closed so scrolling and measured
   content can be restored. `lazy` only defers the first render.
+- `blurOnDrag` (on by default) blurs text entry when a drag takes over, which
+  dismisses the virtual keyboard. Only text-ish inputs, textareas and
+  contenteditable hosts are blurred; buttons and the drag handle keep focus.
 - The SFC header and `types.ts` document the complete props, events, slots,
   exposed methods, and accessibility options.
 
@@ -168,8 +186,97 @@ PopGesture notes:
 - A swipe is an enhancement, not the only back affordance. Render a visible
   back control as well.
 - Covered panels are made inert and non-interactive.
+- Once the axis locks to x, the dragged panel's scroller is frozen for the rest
+  of the gesture, so a vertical drift cannot fight the pop.
+- `blurOnDrag` (on by default) blurs text entry when the swipe takes over, which
+  dismisses the virtual keyboard. Buttons and links keep their focus.
 - The SFC header documents the `history` and iOS Safari edge-swipe caveats.
 - See `types.ts` for the full prop and exposed-method reference.
+
+## TabBar
+
+```vue
+<template>
+  <div class="relative-position" style="height: 100dvh">
+    <div id="feed" class="fit scroll">
+      <!-- page content -->
+    </div>
+
+    <TabBar
+      ref="barRef"
+      v-model="active"
+      v-model:search="query"
+      :items="items"
+      :minimize="true"
+      scroll-target="#feed"
+      aria-label="Main tabs"
+      @select="onSelect"
+      @search-submit="onSearchSubmit"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, useTemplateRef } from "vue";
+
+import { TabBar } from "@/components/TabBar";
+import type { TabBarItem } from "@/components/TabBar";
+
+const active = ref("home");
+const query = ref("");
+const barRef = useTemplateRef<InstanceType<typeof TabBar>>("barRef");
+
+const items: TabBarItem[] = [
+  { name: "home", label: "Home", icon: "home", badge: 3 },
+  { name: "browse", label: "Browse", icon: "explore" },
+  { name: "search", label: "Search", icon: "search", role: "search" },
+  { name: "profile", label: "Profile", icon: "person" }
+];
+
+function onSelect(name: string): void {
+  console.log("selected", name);
+}
+
+function onSearchSubmit(value: string): void {
+  console.log("search", value);
+}
+</script>
+```
+
+TabBar notes:
+
+- The bar is `position: absolute` by default, so it needs a positioned parent
+  with a definite height. Use the `fixed` prop to pin it to the viewport
+  instead.
+- `items` is watched by REFERENCE. Mutating the array in place will not morph -
+  pass a new array. Tabs whose `name` survives a swap travel to their new slot;
+  the rest fade in or out.
+- An item with `role: 'search'` turns that tab into the trigger that morphs the
+  whole bar into a search field. `openSearch()` and `closeSearch()` do the same
+  programmatically; call `openSearch()` synchronously from a user gesture so the
+  focus lands and the keyboard opens.
+- `minimize` collapses the bar to a compact capsule while `scrollTarget` is
+  scrolled away from the top. `scrollTarget` takes a selector, an element, or
+  `window`.
+- `maxVisible` collapses the tail of the list into a synthesized overflow tab
+  that emits `more` with the items it stands for. A selected tab that falls into
+  the overflow is kept visible.
+- `orientation: 'auto'` switches to a vertical rail once the available width
+  reaches `sidebarAt`.
+- The three presets (`glass`, `solid`, `plain`) only set `--tb-*` custom
+  properties, so any of them can be overridden from the consuming stylesheet.
+- Do not place the bar inside an ancestor that establishes a backdrop root
+  (`filter`, `opacity < 1`, `mask`, `contain: paint`, or a `will-change` naming
+  one of them) - it silently cancels `backdrop-filter` and the glass disappears.
+- `glassDuringMotion: 'freeze'` swaps the live blur for a static fill while the
+  capsule resizes. It is the cheapest way out if a minimize janks on a low-end
+  device.
+- The component runs no JavaScript per animation frame: transitions are handed
+  to WAAPI as sampled spring timing from `spring.ts`. State changes are reported
+  through the `stateFn` callback prop, never per frame.
+- `types.ts` documents the full props, events, slots (`item`, `icon`, `label`,
+  `badge`, `search`, `background`) and the exposed `select()`, `expand()`,
+  `minimize()`, `openSearch()`, `closeSearch()` and `remeasure()` methods.
 
 ## Project layout
 
@@ -182,6 +289,11 @@ ae/src/templates/         Source files copied into a host app
 playground/               Local Quasar app used to develop and verify the extension
 playground/src/components/ Generated app-owned copies; do not edit directly
 ```
+
+The generated playground copies are excluded from `oxfmt` and `oxlint` in
+`oxfmt.config.ts` / `oxlint.config.ts` so they stay byte-identical to the
+templates. Adding a new component to `ae/src/templates` means adding its
+playground path to both ignore lists.
 
 The templates are the source of truth for the extension. The playground copies
 are generated when the extension is invoked; edit the template, then run

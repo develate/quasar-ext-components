@@ -139,6 +139,7 @@ const props = withDefaults(defineProps<BottomSheetProps>(), {
   overscrollBottom: 56,
   maxHeightFraction: 1,
   mouse: true,
+  blurOnDrag: true,
   disabled: false,
   handleLabel: 'Resize sheet',
 });
@@ -172,6 +173,7 @@ function getConfig(): BottomSheetEngineConfig {
     overscrollBottom: props.overscrollBottom,
     maxHeightFraction: props.maxHeightFraction,
     mouse: props.mouse,
+    blurOnDrag: props.blurOnDrag,
     disabled: props.disabled,
     progressFn: props.progressFn,
   };
