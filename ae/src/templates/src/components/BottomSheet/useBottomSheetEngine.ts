@@ -4,8 +4,11 @@ import type {
   BottomSheetEngine,
   BottomSheetEngineConfig,
   BottomSheetEngineOptions,
+  BottomSheetFrame,
   BottomSheetHeight,
+  BottomSheetLength,
   BottomSheetSnap,
+  BottomSheetSnapPoint,
 } from './types';
 
 interface Sample {
@@ -25,6 +28,46 @@ const SCROLL_TOP_EPSILON = 1;
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
+}
+
+const NO_FRAME: BottomSheetFrame = { left: 0, right: 0, bottom: 0, radius: 0, bottomRadius: 0 };
+
+function copyFrame(from: BottomSheetFrame, out: BottomSheetFrame): BottomSheetFrame {
+  out.left = from.left;
+  out.right = from.right;
+  out.bottom = from.bottom;
+  out.radius = from.radius;
+  out.bottomRadius = from.bottomRadius;
+  return out;
+}
+
+function newFrame(): BottomSheetFrame {
+  return copyFrame(NO_FRAME, { left: 0, right: 0, bottom: 0, radius: 0, bottomRadius: 0 });
+}
+
+/** Whole pixels: a frame write is layout, and sub-pixel churn buys nothing visible. */
+function lerpFrame(
+  from: BottomSheetFrame,
+  to: BottomSheetFrame,
+  t: number,
+  out: BottomSheetFrame,
+): BottomSheetFrame {
+  out.left = Math.round(from.left + (to.left - from.left) * t);
+  out.right = Math.round(from.right + (to.right - from.right) * t);
+  out.bottom = Math.round(from.bottom + (to.bottom - from.bottom) * t);
+  out.radius = Math.round(from.radius + (to.radius - from.radius) * t);
+  out.bottomRadius = Math.round(from.bottomRadius + (to.bottomRadius - from.bottomRadius) * t);
+  return out;
+}
+
+function sameFrame(a: BottomSheetFrame, b: BottomSheetFrame): boolean {
+  return (
+    a.left === b.left &&
+    a.right === b.right &&
+    a.bottom === b.bottom &&
+    a.radius === b.radius &&
+    a.bottomRadius === b.bottomRadius
+  );
 }
 
 /** Input types that never raise a virtual keyboard, so a drag leaves their focus alone. */
@@ -93,6 +136,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
   // -------------------------------------------------------------------------
 
   let rootEl: HTMLElement | null = null;
+  let frameEl: HTMLElement | null = null;
   let sheetEl: HTMLElement | null = null;
   let scrollerEl: HTMLElement | null = null;
   let contentEl: HTMLElement | null = null;
@@ -113,10 +157,21 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
   const samples: Sample[] = [];
 
   let containerH = 1;
+  let containerW = 1;
   let snaps: BottomSheetSnap[] = [];
   let stepIndex = 0;
   let yMin = 1;
   let yMax = 1;
+  /** y at which the sheet has fully cleared the frame; equals containerH without a bottom margin. */
+  let closedY = 1;
+  let tallestH = 0;
+  /** False while no step declares a margin or a radius, which keeps every frame write out. */
+  let framed = false;
+  /** CSS `--bs-radius` captured before the first inline radius write. */
+  let baseRadius: number | null = null;
+  /** Last written frame, and a scratch target so the drag path never allocates. */
+  let lastFrame: BottomSheetFrame | null = null;
+  const liveFrame = newFrame();
   let chromeH = 0;
   let intrinsicH = 0;
   let pendingY = 1;
@@ -146,6 +201,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
   // -------------------------------------------------------------------------
 
   function resolveElements(): void {
+    frameEl = options.getPart('frame');
     sheetEl = options.getPart('sheet');
     scrollerEl = options.getPart('scroll');
     contentEl = options.getPart('content');
@@ -164,7 +220,9 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     cfg = options.getConfig();
     resolveElements();
 
-    containerH = Math.round(root.getBoundingClientRect().height) || 1;
+    const rect = root.getBoundingClientRect();
+    containerH = Math.round(rect.height) || 1;
+    containerW = Math.round(rect.width) || 1;
     chromeH =
       (grabEl?.offsetHeight ?? 0) +
       (options.getPart('header')?.offsetHeight ?? 0) +
@@ -175,19 +233,34 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
 
     const wanted = snaps[stepIndex]?.name ?? options.getStep();
     const resolved: BottomSheetSnap[] = [];
+    // A single declared margin or radius switches the whole sheet into framed mode, because the
+    // steps that declare nothing still have to interpolate against a resolved shape of their own.
+    const anyFrame = cfg.snapPoints.some(
+      (point) => point.margin !== undefined || point.radius !== undefined,
+    );
     for (const point of cfg.snapPoints) {
-      const height = resolveHeight(point.height);
-      if (height !== null) resolved.push({ name: point.name, height, y: containerH - height });
+      const frame = anyFrame ? resolveFrame(point) : NO_FRAME;
+      const top = resolveLength(point.margin?.top, containerH);
+      const height = resolveHeight(point.height, top, frame);
+      if (height === null) continue;
+      resolved.push({ name: point.name, height, y: containerH - frame.bottom - height, frame });
     }
-    resolved.sort((a, b) => a.height - b.height);
+    // Sort by position, not by height: a floating step can sit above a taller flush one, and every
+    // drag decision downstream - nearest, projection, rubber band - reasons in y.
+    resolved.sort((a, b) => b.y - a.y);
 
     const deduped: BottomSheetSnap[] = [];
     for (const snap of resolved) {
       const last = deduped.length === 0 ? undefined : deduped[deduped.length - 1];
-      if (last !== undefined && snap.height - last.height <= 1) continue;
+      if (last !== undefined && last.y - snap.y <= 1) continue;
       deduped.push(snap);
     }
     snaps = deduped;
+    tallestH = 0;
+    for (const snap of snaps) tallestH = Math.max(tallestH, snap.height);
+    closedY = containerH - (snaps[0]?.frame.bottom ?? 0);
+    framed = anyFrame;
+    if (!anyFrame) clearFrame();
 
     if (snaps.length === 0) {
       if (import.meta.env.DEV) {
@@ -195,6 +268,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
       }
       yMin = containerH;
       yMax = containerH;
+      closedY = containerH;
       stepIndex = 0;
       return;
     }
@@ -206,7 +280,49 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     yMin = snaps[snaps.length - 1]?.y ?? containerH;
   }
 
-  function resolveHeight(value: BottomSheetHeight): number | null {
+  /** Margins are px unless written as a percentage; `1` means one pixel, never the whole basis. */
+  function resolveLength(value: BottomSheetLength | undefined, basis: number): number {
+    if (value === undefined) return 0;
+    let px: number;
+    if (typeof value === 'number') px = value;
+    else if (value.endsWith('%')) px = (Number.parseFloat(value) / 100) * basis;
+    else px = Number.parseFloat(value);
+    if (!Number.isFinite(px)) {
+      if (import.meta.env.DEV) console.warn(`[BottomSheet] unusable margin: ${String(value)}`);
+      return 0;
+    }
+    return Math.max(0, Math.round(px));
+  }
+
+  /** Read once, before any inline radius write can shadow the stylesheet value. */
+  function cssRadius(): number {
+    if (baseRadius === null) {
+      const declared =
+        sheetEl === null ? 0 : Number.parseFloat(getComputedStyle(sheetEl).borderTopLeftRadius);
+      baseRadius = Number.isFinite(declared) ? declared : 0;
+    }
+    return baseRadius;
+  }
+
+  function resolveFrame(point: BottomSheetSnapPoint): BottomSheetFrame {
+    const margin = point.margin;
+    const frame = newFrame();
+    const x = resolveLength(margin?.x, containerW);
+    frame.left = margin?.left === undefined ? x : resolveLength(margin.left, containerW);
+    frame.right = margin?.right === undefined ? x : resolveLength(margin.right, containerW);
+    frame.bottom = resolveLength(margin?.bottom, containerH);
+    frame.radius =
+      point.radius === undefined ? cssRadius() : resolveLength(point.radius, containerW);
+    // A step flush with the container edge keeps square bottom corners; only a floating one rounds.
+    frame.bottomRadius = frame.bottom > 0 ? frame.radius : 0;
+    return frame;
+  }
+
+  function resolveHeight(
+    value: BottomSheetHeight,
+    top: number,
+    frame: BottomSheetFrame,
+  ): number | null {
     let px: number;
     if (value === 'content') {
       px = intrinsicH;
@@ -222,7 +338,11 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
       if (import.meta.env.DEV) console.warn(`[BottomSheet] unusable snap height: ${String(value)}`);
       return null;
     }
-    const maximum = Math.max(MIN_SHEET_HEIGHT, Math.round(containerH * cfg.maxHeightFraction));
+    const room = Math.min(
+      Math.round(containerH * cfg.maxHeightFraction),
+      containerH - top - frame.bottom,
+    );
+    const maximum = Math.max(MIN_SHEET_HEIGHT, room);
     return clamp(Math.round(px), MIN_SHEET_HEIGHT, maximum);
   }
 
@@ -235,14 +355,66 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
   // -------------------------------------------------------------------------
 
   function openFractionAt(y: number): number {
-    const span = containerH - yMin;
-    return span <= 0 ? (y < containerH ? 1 : 0) : clamp((containerH - y) / span, 0, 1);
+    const span = closedY - yMin;
+    return span <= 0 ? (y < closedY ? 1 : 0) : clamp((closedY - y) / span, 0, 1);
   }
 
   function scrimOpacityAt(y: number): number {
-    const span = containerH - yMax;
-    if (span <= 0) return y < containerH ? cfg.scrimOpacity : 0;
-    return clamp((containerH - y) / span, 0, 1) * cfg.scrimOpacity;
+    const span = closedY - yMax;
+    if (span <= 0) return y < closedY ? cfg.scrimOpacity : 0;
+    return clamp((closedY - y) / span, 0, 1) * cfg.scrimOpacity;
+  }
+
+  /** The frame between the two steps bracketing `y`, written into `out` to avoid allocating. */
+  function frameAt(y: number, out: BottomSheetFrame): BottomSheetFrame {
+    const first = snaps[0];
+    if (first === undefined) return copyFrame(NO_FRAME, out);
+    if (y >= first.y) return copyFrame(first.frame, out);
+    for (let index = 1; index < snaps.length; index += 1) {
+      const lower = snaps[index - 1];
+      const upper = snaps[index];
+      if (lower === undefined || upper === undefined) break;
+      if (y < upper.y) continue;
+      const span = lower.y - upper.y;
+      return lerpFrame(lower.frame, upper.frame, span <= 0 ? 1 : (lower.y - y) / span, out);
+    }
+    return copyFrame(snaps[snaps.length - 1]?.frame ?? NO_FRAME, out);
+  }
+
+  /**
+   * Write the frame, edge by edge, only where it actually moved.
+   *
+   * left/right are real layout: the sheet - and therefore its content - narrows with the margin
+   * exactly as a native sheet does. That reflow is the price of the effect, so it is skipped
+   * whenever a step change moves no horizontal edge, which is the common case.
+   */
+  function applyFrame(frame: BottomSheetFrame): void {
+    const element = frameEl;
+    if (element === null) return;
+    const last = lastFrame;
+    if (last !== null && sameFrame(last, frame)) return;
+    if (last === null || last.left !== frame.left) element.style.left = `${frame.left}px`;
+    if (last === null || last.right !== frame.right) element.style.right = `${frame.right}px`;
+    if (last === null || last.bottom !== frame.bottom) element.style.bottom = `${frame.bottom}px`;
+    if (last === null || last.bottomRadius !== frame.bottomRadius) {
+      element.style.borderRadius = `0 0 ${frame.bottomRadius}px ${frame.bottomRadius}px`;
+    }
+    if (sheetEl !== null && (last === null || last.radius !== frame.radius)) {
+      sheetEl.style.borderRadius = `${frame.radius}px ${frame.radius}px 0 0`;
+    }
+    lastFrame = copyFrame(frame, last ?? newFrame());
+  }
+
+  function clearFrame(): void {
+    if (lastFrame === null) return;
+    lastFrame = null;
+    if (frameEl !== null) {
+      frameEl.style.left = '';
+      frameEl.style.right = '';
+      frameEl.style.bottom = '';
+      frameEl.style.borderRadius = '';
+    }
+    if (sheetEl !== null) sheetEl.style.borderRadius = '';
   }
 
   function writeFrame(): void {
@@ -250,7 +422,12 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     const y = pendingY;
     if (sheetEl !== null) sheetEl.style.transform = `translate3d(0, ${y}px, 0)`;
     if (scrimEl !== null) scrimEl.style.opacity = `${scrimOpacityAt(y)}`;
-    cfg.progressFn?.(y, containerH - y, openFractionAt(y));
+    let bottom = 0;
+    if (framed) {
+      applyFrame(frameAt(y, liveFrame));
+      bottom = liveFrame.bottom;
+    }
+    cfg.progressFn?.(y, containerH - bottom - y, openFractionAt(y));
   }
 
   function schedule(y: number): void {
@@ -276,7 +453,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     if (y < yMin) return yMin - rubberBand(yMin - y, cfg.overscrollTop);
     if (y <= yMax) return y;
     // Dismissal is real travel and tracks 1:1. An impossible lower detent resists instead.
-    if (cfg.dismissible) return Math.min(y, containerH);
+    if (cfg.dismissible) return Math.min(y, closedY);
     return yMax + rubberBand(y - yMax, cfg.overscrollBottom);
   }
 
@@ -330,10 +507,9 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
   }
 
   function growScrollerForDrag(): void {
-    const tallest = snaps[snaps.length - 1];
     const scroller = scrollerEl;
-    if (tallest === undefined || scroller === null) return;
-    const height = Math.max(0, tallest.height - chromeH);
+    if (snaps.length === 0 || scroller === null) return;
+    const height = Math.max(0, tallestH - chromeH);
     if (height <= lastScrollerHeight) return;
     suppressObserver = true;
     scroller.style.height = `${height}px`;
@@ -347,7 +523,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     measure();
     const open = options.isOpen() && snaps.length > 0;
     const snap = currentSnap();
-    pendingY = open && snap !== undefined ? snap.y : containerH;
+    pendingY = open && snap !== undefined ? snap.y : closedY;
     writeFrame();
     visuallyOpen = open;
     setRootAccess(open);
@@ -431,7 +607,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     cancelRaf();
     pendingY = from;
     animating = true;
-    const to = target.kind === 'dismiss' ? containerH : (snaps[target.index]?.y ?? containerH);
+    const to = target.kind === 'dismiss' ? closedY : (snaps[target.index]?.y ?? closedY);
 
     // Commit a step at release start so its named slot is visible during the spring. Dismissal
     // waits until settle so Vue cannot remove the sheet while it is still on-screen.
@@ -468,6 +644,25 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
         opacity: `${scrimOpacityAt(from + distance * progress)}`,
       }));
       batch.push(scrimEl.animate(frames, { duration, easing: 'linear', fill: 'forwards' }));
+    }
+    if (framed) {
+      // The margins are piecewise linear in y, not in time, so sample them the same way as the
+      // scrim. These are layout properties and stay on the main thread; only the sheet's transform
+      // is composited, and both are driven by one timeline so they still land together.
+      const shape = curve.map((progress) => frameAt(from + distance * progress, newFrame()));
+      if (frameEl !== null) {
+        const frames = shape.map((entry) => ({
+          left: `${entry.left}px`,
+          right: `${entry.right}px`,
+          bottom: `${entry.bottom}px`,
+          borderRadius: `0 0 ${entry.bottomRadius}px ${entry.bottomRadius}px`,
+        }));
+        batch.push(frameEl.animate(frames, { duration, easing: 'linear', fill: 'forwards' }));
+      }
+      const corners = shape.map((entry) => ({
+        borderRadius: `${entry.radius}px ${entry.radius}px 0 0`,
+      }));
+      batch.push(sheet.animate(corners, { duration, easing: 'linear', fill: 'forwards' }));
     }
     anims = batch;
 
@@ -539,7 +734,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     const decisive = Math.abs(v) >= cfg.velocityThreshold;
 
     if (cfg.dismissible) {
-      const closeSpan = containerH - yMax;
+      const closeSpan = closedY - yMax;
       if (decisive && v > 0 && y >= yMax - 1) return { kind: 'dismiss' };
       if (!decisive && closeSpan > 0 && y - yMax > closeSpan * cfg.dismissRatio) {
         return { kind: 'dismiss' };
@@ -561,7 +756,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     }
     if (best < 0) best = nearestIndex(y);
     if (cfg.dismissible && v > 0 && best === 0) {
-      const closeSpan = containerH - yMax;
+      const closeSpan = closedY - yMax;
       if (projected > yMax + closeSpan * 0.5) return { kind: 'dismiss' };
     }
     return { kind: 'snap', index: best };
@@ -848,7 +1043,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     measure();
     if (snaps.length === 0) return;
     const index = indexFor(name ?? options.getStep());
-    const from = visuallyOpen ? pendingY : containerH;
+    const from = visuallyOpen ? pendingY : closedY;
     prepareOpen();
     await release({ kind: 'snap', index }, from, 0);
   }
@@ -939,7 +1134,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
 
     // Always begin parked closed. onModelChange() opens after the mounted/Teleported DOM is ready.
     measure();
-    pendingY = containerH;
+    pendingY = closedY;
     writeFrame();
     applyStepStyles(stepIndex);
     visuallyOpen = false;
@@ -962,6 +1157,7 @@ export function useBottomSheetEngine(options: BottomSheetEngineOptions): BottomS
     scrollerEl?.removeEventListener('scroll', onScrollerScroll);
     rootEl?.removeEventListener('click', onClickCapture, { capture: true });
     rootEl = null;
+    frameEl = null;
     sheetEl = null;
     scrollerEl = null;
     contentEl = null;

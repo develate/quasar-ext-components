@@ -7,9 +7,10 @@ at runtime.
 
 ## Included components
 
-- **BottomSheet** - an interactive bottom sheet with named snap points, optional
-  modal behavior, scrim and Escape handling, focus management, body-scroll
-  locking, scroll handoff, and spring-based release animations.
+- **BottomSheet** - an interactive bottom sheet with named snap points,
+  per-step margins and corner radii that morph while dragging, optional modal
+  behavior, scrim and Escape handling, focus management, body-scroll locking,
+  scroll handoff, and spring-based release animations.
 - **PopGesture** - an iOS-style interactive back-swipe over a stack of panels,
   with optional history integration and scroll-memory support.
 - **TabBar** - an iOS 26 "Liquid Glass" tab bar: FLIP morphs between item sets,
@@ -99,9 +100,13 @@ import type { BottomSheetSnapPoint } from "@/components/BottomSheet";
 const open = ref(true);
 const step = ref("peek");
 const snapPoints: readonly BottomSheetSnapPoint[] = [
-  { name: "peek", height: 96 },
-  { name: "half", height: "50%" },
-  { name: "full", height: "92%" }
+  // A floating step: it detaches from the container edges and rounds all four
+  // corners. The insets and the radius are interpolated while the sheet moves,
+  // so a step change morphs the shape instead of jumping it.
+  { name: "peek", height: 96, margin: { x: 28, bottom: 24 }, radius: 28 },
+  { name: "half", height: "50%", margin: { x: 8, bottom: 10 }, radius: 20 },
+  // No margin: flush with the container edge, square bottom corners.
+  { name: "full", height: "92%", radius: 16 }
 ];
 </script>
 ```
@@ -110,12 +115,56 @@ For a modal sheet, add the `modal` prop. Modal mode teleports to
 `teleportTo` (by default, `body`), renders a scrim, traps focus, supports
 Escape-to-close, and can lock document scrolling.
 
+### Margins and radii
+
+Each snap point may float away from the container with an optional `margin`
+and `radius`:
+
+```ts
+{
+  name: "card",
+  height: "50%",
+  margin: { x: 16, bottom: 16, top: "10%" },
+  radius: 28
+}
+```
+
+- `margin` accepts `x` (shorthand for `left` and `right`), `left`, `right`,
+  `bottom`, and `top`. Omitted edges are `0`.
+- A `BottomSheetLength` is a plain number (always pixels), a `"NNpx"` string,
+  or a `"NN%"` string - a percentage of the container width for horizontal
+  lengths and of its height for vertical ones. Note that this differs from
+  `height`, where a bare number between 0 and 1 is a fraction.
+- `margin.top` is headroom only: it caps how tall the step may resolve, acting
+  as a per-step `maxHeightFraction`. The sheet is never pushed away from the
+  top gap.
+- `radius` defaults to the CSS `--bs-radius`. The bottom corners round only
+  while `margin.bottom` is non-zero, so a flush step keeps square corners
+  against the container edge.
+- The gap cannot come from the sheet itself - a box translated downward can
+  never show its own bottom edge - so it is produced by an inset clipping box
+  (`[data-bs-frame]`) between the root and the sheet. Because it clips, the
+  sheet's shadow does not cross into the margin: a floating step reads as
+  elevated through the scrim and its own surface.
+- Horizontal insets are real layout, so content reflows with the sheet exactly
+  as it does natively. All of these writes are skipped entirely when no step
+  declares a `margin` or a `radius`, which keeps the plain full-width sheet on
+  the same fast path as before.
+- Combining a `"content"` height with horizontal margins logs a warning:
+  content is measured at the width the sheet currently has, so a step whose
+  margins differ from the measured one can resolve to a height its own content
+  does not need.
+
 Important BottomSheet notes:
 
 - Inline mode needs a positioned parent with a definite height. Add Quasar's
   `relative-position` class and give the parent a height.
-- `snapPoints` are ordered from shortest to tallest. Heights may be pixels,
-  percentages, `px` strings, or `"content"`.
+- `snapPoints` may be listed in any order. Heights may be pixels, fractions
+  between 0 and 1, percentages, `px` strings, or `"content"`.
+- Resolved steps are sorted by POSITION, bottom-most first - not by height.
+  With margins a short floating step can sit above a taller flush one, so
+  `stepBy()`, the reported step index and `getSnapHeights()` all follow the
+  on-screen order. `stepBy()` with a positive delta always moves the sheet up.
 - The default slot is always rendered; a slot named after a snap point is
   rendered for that active step as well.
 - Use `ref` with the exposed `open()`, `close()`, `snapTo()`, and
@@ -125,8 +174,16 @@ Important BottomSheet notes:
 - `blurOnDrag` (on by default) blurs text entry when a drag takes over, which
   dismisses the virtual keyboard. Only text-ish inputs, textareas and
   contenteditable hosts are blurred; buttons and the drag handle keep focus.
+- Colors, the base radius and the shadow come from CSS custom properties on
+  the sheet: `--bs-sheet-bg`, `--bs-radius`, `--bs-shadow`, `--bs-scrim-color`,
+  `--bs-handle-color`, and `--bs-content-pad`. A per-step `radius` overrides
+  `--bs-radius` for that step.
 - The SFC header and `types.ts` document the complete props, events, slots,
-  exposed methods, and accessibility options.
+  exposed methods, and accessibility options. `types.ts` exports
+  `BottomSheetHeight`, `BottomSheetLength`, `BottomSheetMargin`,
+  `BottomSheetSnapPoint`, `BottomSheetSnap`, `BottomSheetFrame`,
+  `BottomSheetPart`, `BottomSheetProps`, `BottomSheetEmits` and
+  `BottomSheetExpose`.
 
 ## PopGesture
 

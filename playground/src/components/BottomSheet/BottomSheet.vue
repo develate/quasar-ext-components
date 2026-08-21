@@ -19,52 +19,54 @@
         @click="onScrimClick"
       />
 
-      <div
-        class="bottom-sheet__sheet"
-        data-bs-sheet
-        :role="modal ? 'dialog' : 'group'"
-        :aria-modal="modal ? 'true' : undefined"
-        :aria-label="ariaLabel"
-        :aria-labelledby="ariaLabelledby"
-        tabindex="-1"
-      >
-        <div class="bottom-sheet__grab" data-bs-grab>
-          <slot name="handle" :step="stepName" :index="stepIndex">
-            <div
-              class="bottom-sheet__handle"
-              role="slider"
-              tabindex="0"
-              aria-orientation="vertical"
-              :aria-label="handleLabel"
-              :aria-valuemin="0"
-              :aria-valuemax="Math.max(0, snapCount - 1)"
-              :aria-valuenow="stepIndex"
-              :aria-valuetext="stepName ?? ''"
-              @keydown="onHandleKeydown"
-            >
-              <span class="bottom-sheet__grip" aria-hidden="true" />
-            </div>
-          </slot>
-        </div>
-
-        <div v-if="$slots.header" class="bottom-sheet__header" data-bs-header>
-          <slot name="header" />
-        </div>
-
-        <div class="bottom-sheet__scroll" data-bs-scroll>
-          <div class="bottom-sheet__content" data-bs-content>
-            <slot :step="stepName" :index="stepIndex" />
-            <slot
-              v-if="stepName !== undefined"
-              :name="stepName"
-              :step="stepName"
-              :index="stepIndex"
-            />
+      <div class="bottom-sheet__frame" data-bs-frame>
+        <div
+          class="bottom-sheet__sheet"
+          data-bs-sheet
+          :role="modal ? 'dialog' : 'group'"
+          :aria-modal="modal ? 'true' : undefined"
+          :aria-label="ariaLabel"
+          :aria-labelledby="ariaLabelledby"
+          tabindex="-1"
+        >
+          <div class="bottom-sheet__grab" data-bs-grab>
+            <slot name="handle" :step="stepName" :index="stepIndex">
+              <div
+                class="bottom-sheet__handle"
+                role="slider"
+                tabindex="0"
+                aria-orientation="vertical"
+                :aria-label="handleLabel"
+                :aria-valuemin="0"
+                :aria-valuemax="Math.max(0, snapCount - 1)"
+                :aria-valuenow="stepIndex"
+                :aria-valuetext="stepName ?? ''"
+                @keydown="onHandleKeydown"
+              >
+                <span class="bottom-sheet__grip" aria-hidden="true" />
+              </div>
+            </slot>
           </div>
-        </div>
 
-        <div v-if="$slots.footer" class="bottom-sheet__footer" data-bs-footer>
-          <slot name="footer" />
+          <div v-if="$slots.header" class="bottom-sheet__header" data-bs-header>
+            <slot name="header" />
+          </div>
+
+          <div class="bottom-sheet__scroll" data-bs-scroll>
+            <div class="bottom-sheet__content" data-bs-content>
+              <slot :step="stepName" :index="stepIndex" />
+              <slot
+                v-if="stepName !== undefined"
+                :name="stepName"
+                :step="stepName"
+                :index="stepIndex"
+              />
+            </div>
+          </div>
+
+          <div v-if="$slots.footer" class="bottom-sheet__footer" data-bs-footer>
+            <slot name="footer" />
+          </div>
         </div>
       </div>
     </div>
@@ -95,7 +97,9 @@ let savedBodyPaddingRight = '';
  * `lazy` only defers this first render until the first open.
  *
  * The root must have a definite-height positioned parent in inline mode. The sheet itself always
- * fills that container and visible height is produced exclusively through translateY.
+ * fills the frame and visible height is produced exclusively through translateY. The frame is an
+ * inset clipping box: with per-step margins it is what detaches the sheet from the container edges
+ * and rounds the bottom corners a translated sheet could never show by itself.
  *
  * Mobile keyboards are intentionally not tracked: 100dvh does not follow every virtual-keyboard
  * implementation. Apps that need that policy can listen to visualViewport resize/scroll and call
@@ -183,10 +187,13 @@ function getConfig(): BottomSheetEngineConfig {
 function getPart(part: BottomSheetPart): HTMLElement | null {
   const root = rootEl.value;
   if (root === null) return null;
-  if (part === 'sheet' || part === 'scrim') {
+  if (part === 'frame' || part === 'scrim') {
     return root.querySelector<HTMLElement>(`:scope > [data-bs-${part}]`);
   }
-  const sheet = root.querySelector<HTMLElement>(':scope > [data-bs-sheet]');
+  const frame = root.querySelector<HTMLElement>(':scope > [data-bs-frame]');
+  if (frame === null) return null;
+  const sheet = frame.querySelector<HTMLElement>(':scope > [data-bs-sheet]');
+  if (part === 'sheet') return sheet;
   if (sheet === null) return null;
   if (part === 'content') {
     return sheet.querySelector<HTMLElement>(':scope > [data-bs-scroll] > [data-bs-content]');
@@ -242,6 +249,19 @@ function mountEngine(): void {
     }
     const contentSnap = props.snapPoints.some((point) => point.height === 'content');
     const namedStepSlot = props.snapPoints.some((point) => slots[point.name] !== undefined);
+    const sideMargin = props.snapPoints.some(
+      (point) =>
+        point.margin?.x !== undefined ||
+        point.margin?.left !== undefined ||
+        point.margin?.right !== undefined,
+    );
+    if (contentSnap && sideMargin) {
+      console.warn(
+        '[BottomSheet] a `content` snap is combined with horizontal margins. Content is measured ' +
+          'at the width the sheet currently has, so a step whose margins differ from the measured ' +
+          'one can resolve to a height its own content does not need.',
+      );
+    }
     if (contentSnap && namedStepSlot) {
       console.warn(
         '[BottomSheet] a `content` snap is combined with per-step slots. Since named content swaps ' +
@@ -581,6 +601,21 @@ defineExpose<BottomSheetExpose>({
     background: var(--bs-scrim-color, #000);
     touch-action: none;
     overscroll-behavior: none;
+  }
+
+  /**
+   * The clipping box that produces a step's margins. Insetting the sheet itself could not work: it
+   * is translated down to shrink, so its own bottom edge is always below the container. The frame
+   * stays put, and the sheet's bottom edge is whatever the frame lets through.
+   *
+   * Because it clips, a sheet shadow cannot cross into the margin: a floating step reads as
+   * elevated through the scrim and its own surface, not through a drop shadow beside it.
+   */
+  &__frame {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
   }
 
   &__sheet {

@@ -3,8 +3,9 @@
 This package is a Quasar App Extension that copies app-owned Vue components into
 the host project during installation. It currently provides:
 
-- **BottomSheet** - named snap points, inline or modal presentation, spring
-  releases, scroll handoff, focus management, and accessibility support.
+- **BottomSheet** - named snap points with optional per-step margins and corner
+  radii, inline or modal presentation, spring releases, scroll handoff, focus
+  management, and accessibility support.
 - **PopGesture** - interactive back-swipe navigation over a stack of panels.
 - **TabBar** - an iOS 26 "Liquid Glass" tab bar with FLIP morphs between item
   sets, a liquid selection pill, scroll-driven minimize, a search morph, an
@@ -73,9 +74,9 @@ import type { BottomSheetSnapPoint } from "@/components/BottomSheet";
 const open = ref(true);
 const step = ref("peek");
 const snapPoints: readonly BottomSheetSnapPoint[] = [
-  { name: "peek", height: 96 },
-  { name: "half", height: "50%" },
-  { name: "full", height: "92%" }
+  { name: "peek", height: 96, margin: { x: 28, bottom: 24 }, radius: 28 },
+  { name: "half", height: "50%", margin: { x: 8, bottom: 10 }, radius: 20 },
+  { name: "full", height: "92%", radius: 16 }
 ];
 </script>
 ```
@@ -83,11 +84,33 @@ const snapPoints: readonly BottomSheetSnapPoint[] = [
 Inline mode requires a positioned parent with a definite height. Modal mode is
 enabled with `modal`; it teleports to `teleportTo`, renders a scrim, handles
 focus and Escape, and can lock document scrolling. Snap heights can be pixel
-values, percentages, `px` strings, or `"content"`.
+values, fractions between 0 and 1, percentages, `px` strings, or `"content"`.
+
+A step may also carry a `margin` (`x`, `left`, `right`, `bottom`, `top`) and a
+`radius`, given as pixels, `"NNpx"`, or a `"NN%"` of the container width for
+horizontal lengths and its height for vertical ones. A step with a `bottom`
+margin floats: it detaches from the container edge and rounds its bottom
+corners, while a step without one stays flush and square. Both the insets and
+the radii are interpolated between the two bracketing steps while the sheet
+moves, so a step change morphs the shape rather than jumping it. `margin.top`
+only caps how tall a step may resolve, behaving like a per-step
+`maxHeightFraction`.
+
+The gap is produced by an inset clipping box (`[data-bs-frame]`) between the
+root and the sheet, because a sheet that is translated down can never show its
+own bottom edge. That box clips, so the sheet's shadow does not spill into the
+margin. When no step declares a margin or a radius, none of these writes
+happen at all.
+
+Resolved steps are sorted by position, bottom-most first, rather than by
+height: with margins a short floating step can sit above a taller flush one, so
+the step index, `getSnapHeights()` and `stepBy()` all follow the on-screen
+order.
 
 The full API is documented in the copied `BottomSheet.vue` SFC and
-`types.ts`, including props, events, slots, accessibility options, and the
-exposed `open()`, `close()`, `snapTo()`, and `remeasure()` methods.
+`types.ts`, including props, events, slots, accessibility options, the
+`--bs-*` CSS custom properties, and the exposed `open()`, `close()`,
+`snapTo()`, and `remeasure()` methods.
 
 ## PopGesture
 
