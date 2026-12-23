@@ -86,6 +86,8 @@ export interface TabBarProps {
   preset?: TabBarPreset;
   /** Render item labels. */
   labels?: boolean;
+  /** Highlight tabs while dragging and activate the enabled tab under the pointer on release. */
+  scrubbable?: boolean;
 
   /** Collapse everything past this many tabs into a trailing overflow tab. */
   maxVisible?: number;

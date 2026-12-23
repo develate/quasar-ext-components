@@ -13,7 +13,7 @@ interface Sample {
 
 /** Velocity is measured over at most this many ms of pointer history. */
 const SAMPLE_WINDOW = 100;
-/** Shorter spans than this are noise (and a division hazard) -> treated as "no velocity". */
+/** Floor the sample span to damp timestamp noise without discarding very fast swipes. */
 const MIN_SAMPLE_SPAN = 8;
 const MAX_SAMPLES = 6;
 const SCROLL_MEMORY_LIMIT = 64;
@@ -439,8 +439,7 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
       }
     }
     if (ref === undefined) return 0;
-    const span = last.t - ref.t;
-    if (span < MIN_SAMPLE_SPAN) return 0;
+    const span = Math.max(last.t - ref.t, MIN_SAMPLE_SPAN);
     return ((last.x - ref.x) * dirSign) / span;
   }
 
@@ -578,11 +577,13 @@ export function usePopGestureEngine(options: PopGestureEngineOptions): PopGestur
 
   function onPointerUp(event: PointerEvent): void {
     if (event.pointerId !== activeId) return;
+    // A fast swipe may end before another pointermove is delivered. Process the release position
+    // through the same axis lock and progress path before deciding whether to pop.
+    onPointerMove(event);
     if (axis !== 'x') {
       finishPointer();
       return;
     }
-    pushSample(event);
     const v = velocity();
     const from = pendingProgress;
     const commit =

@@ -6,6 +6,7 @@
   "author": "Thorsten <tk@programmierung.deutschehandarbeit.de>",
   "type": "module",
   "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "lint": "oxfmt && oxlint --fix",
     "lint:check": "oxfmt --check && oxlint",
     "typecheck": "vue-tsc --noEmit -p playground/tsconfig.json && vue-tsc --noEmit -p ae/tsconfig.json",

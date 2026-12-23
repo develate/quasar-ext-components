@@ -26,16 +26,23 @@
 
       <div
         class="tab-bar__items"
+        :class="{ 'tab-bar__items--scrubbable': canScrub }"
         data-tb-items
         role="tablist"
         :aria-label="ariaLabel"
         :aria-orientation="vertical ? 'vertical' : 'horizontal'"
         @keydown="onKeydown"
+        @pointerdown="onScrubStart"
+        @pointermove="onScrubMove"
+        @pointerup="onScrubEnd"
+        @pointercancel="onScrubCancel"
+        @lostpointercapture.self="onScrubCancel"
       >
         <button
           v-for="item in visibleItems"
           :key="item.name"
           class="tab-bar__item"
+          :class="{ 'tab-bar__item--scrub-target': item.name === scrubTarget }"
           data-tb-item
           :data-tb-key="item.name"
           type="button"
@@ -44,7 +51,7 @@
           :aria-label="labels ? undefined : item.label"
           :tabindex="item.name === tabbableName ? 0 : -1"
           :disabled="disabled || item.disabled"
-          @click="onItemClick(item)"
+          @click="onItemClick($event, item)"
         >
           <slot name="item" :item="item" :active="item.name === modelValue">
             <span class="tab-bar__icon" data-tb-icon>
@@ -151,6 +158,7 @@ const props = withDefaults(defineProps<TabBarProps>(), {
   itemWidth: 'equal',
   preset: 'glass',
   labels: true,
+  scrubbable: false,
   maxVisible: 0,
   moreName: '__more',
   moreLabel: 'More',
@@ -307,6 +315,68 @@ function mountEngine(): void {
 // Interaction
 // ---------------------------------------------------------------------------
 
+const canScrub = computed(
+  () => props.scrubbable && !props.disabled && !minimizedState.value && mode.value === 'bar',
+);
+const scrubTarget = shallowRef<string>();
+let scrubPointer: number | null = null;
+let handledPointerPress = false;
+
+function scrubButton(strip: HTMLElement, target: EventTarget | null): HTMLButtonElement | null {
+  const button = target instanceof Element ? target.closest('[data-tb-item]') : null;
+  return button instanceof HTMLButtonElement && button.parentElement === strip && !button.disabled
+    ? button
+    : null;
+}
+
+function buttonAtPointer(event: PointerEvent): HTMLButtonElement | null {
+  const strip = event.currentTarget as HTMLElement;
+  return scrubButton(strip, strip.ownerDocument.elementFromPoint(event.clientX, event.clientY));
+}
+
+function onScrubStart(event: PointerEvent): void {
+  if (!event.isPrimary || event.button !== 0 || scrubPointer !== null) return;
+  handledPointerPress = false;
+  if (!canScrub.value) return;
+  const strip = event.currentTarget as HTMLElement;
+  const button = scrubButton(strip, event.target);
+  if (button === null) return;
+
+  // Keep tracking outside the strip. Focus the release target ourselves, including on touch
+  // where a compatibility mousedown could otherwise move focus after opening search.
+  event.preventDefault();
+  strip.setPointerCapture(event.pointerId);
+  handledPointerPress = true;
+  scrubPointer = event.pointerId;
+  scrubTarget.value = button.dataset.tbKey;
+}
+
+function onScrubMove(event: PointerEvent): void {
+  if (event.pointerId === scrubPointer) scrubTarget.value = buttonAtPointer(event)?.dataset.tbKey;
+}
+
+function resetScrub(): void {
+  scrubPointer = null;
+  scrubTarget.value = undefined;
+}
+
+function onScrubCancel(event: PointerEvent): void {
+  if (event.pointerId === scrubPointer) resetScrub();
+}
+
+function onScrubEnd(event: PointerEvent): void {
+  if (event.pointerId !== scrubPointer) return;
+  resetScrub();
+  const button = buttonAtPointer(event);
+  if (!canScrub.value || button === null) return;
+  const item = visibleItems.value.find((candidate) => candidate.name === button.dataset.tbKey);
+  if (item === undefined) return;
+  button.focus({ preventScroll: true });
+  activate(item);
+}
+
+watch(canScrub, resetScrub);
+
 function activate(item: TabBarItem): void {
   if (item.role === 'search') {
     // Synchronous on purpose: openSearch() focuses the field before its first await, and iOS only
@@ -323,7 +393,9 @@ function activate(item: TabBarItem): void {
   emit('select', item.name, item);
 }
 
-function onItemClick(item: TabBarItem): void {
+function onItemClick(event: MouseEvent, item: TabBarItem): void {
+  // Touch browsers can still synthesize a click on the item after pointerup.
+  if (handledPointerPress && event.detail > 0) return;
   if (props.disabled || item.disabled === true) return;
   // A tap on the compact capsule restores the bar rather than re-selecting the tab it shows.
   if (engine.isMinimized()) {
@@ -646,6 +718,16 @@ defineExpose<TabBarExpose>({
   min-height: var(--tb-height);
 }
 
+.tab-bar__items--scrubbable {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tab-bar--vertical .tab-bar__items--scrubbable {
+  touch-action: pan-x pinch-zoom;
+}
+
 .tab-bar__item {
   position: relative;
   display: flex;
@@ -665,6 +747,11 @@ defineExpose<TabBarExpose>({
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   outline-offset: -3px;
+
+  &--scrub-target {
+    border-radius: var(--tb-pill-radius);
+    background: color-mix(in srgb, var(--tb-color-active) 14%, transparent);
+  }
 
   &[aria-selected='true'] {
     color: var(--tb-color-active);

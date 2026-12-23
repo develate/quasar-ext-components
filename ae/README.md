@@ -8,8 +8,9 @@ the host project during installation. It currently provides:
   management, and accessibility support.
 - **PopGesture** - interactive back-swipe navigation over a stack of panels.
 - **TabBar** - an iOS 26 "Liquid Glass" tab bar with FLIP morphs between item
-  sets, a liquid selection pill, scroll-driven minimize, a search morph, an
-  overflow tab, and a vertical rail on wide viewports.
+  sets, a liquid selection pill, optional drag selection, scroll-driven
+  minimize, a search morph, an overflow tab, and a vertical rail on wide
+  viewports.
 
 ## Install
 
@@ -121,6 +122,15 @@ Once the swipe owns the finger the dragged panel's scroller is frozen for the
 rest of the gesture, and `blurOnDrag` (on by default) drops the caret so the
 virtual keyboard gets out of the way.
 
+The root clips outgoing panels with `overflow: clip`. This keeps the panel
+stack in place when iOS scrolls a focused input into view.
+
+The swipe uses the final pointer position and velocity, even when the browser
+delivers the first movement at release. A forward fling at `velocityThreshold`
+(default `0.35` px/ms) pops the panel, and a reverse fling at that speed
+cancels. Slower releases pop once progress exceeds `commitThreshold`
+(default `0.5`, halfway across the panel). Both directions mirror in RTL.
+
 ## TabBar
 
 ```vue
@@ -132,6 +142,7 @@ virtual keyboard gets out of the way.
       v-model="active"
       v-model:search="query"
       :items="items"
+      scrubbable
       minimize
       scroll-target="#feed"
       aria-label="Main tabs"
@@ -163,6 +174,14 @@ reference, so a morph requires a new array. An item with `role: 'search'`
 morphs the bar into a search field, `minimize` collapses it while
 `scrollTarget` is scrolled down, `maxVisible` folds the tail into an overflow
 tab, and `orientation: 'auto'` becomes a vertical rail past `sidebarAt`.
+
+`scrubbable` is off by default. Enable it to press an enabled tab and drag
+across the expanded bar or rail. Each enabled tab highlights under the
+pointer. Releasing focuses and activates that tab, including Search or More.
+Releasing outside the tabs, over a disabled tab, or canceling the gesture
+leaves the selection alone. Keyboard navigation still works, and tapping
+the minimized bar expands it.
+
 Do not nest the bar under an ancestor that establishes a backdrop root
 (`filter`, `opacity < 1`, `mask`, `contain: paint`) - it cancels the glass blur.
 

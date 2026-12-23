@@ -14,8 +14,9 @@ at runtime.
 - **PopGesture** - an iOS-style interactive back-swipe over a stack of panels,
   with optional history integration and scroll-memory support.
 - **TabBar** - an iOS 26 "Liquid Glass" tab bar: FLIP morphs between item sets,
-  a liquid selection pill, scroll-driven minimize, a built-in search morph, an
-  overflow tab, and an automatic vertical rail on wide viewports.
+  a liquid selection pill, optional drag selection, scroll-driven minimize, a
+  built-in search morph, an overflow tab, and an automatic vertical rail on
+  wide viewports.
 
 ## Installation
 
@@ -243,6 +244,13 @@ PopGesture notes:
 - A swipe is an enhancement, not the only back affordance. Render a visible
   back control as well.
 - Covered panels are made inert and non-interactive.
+- The root clips outgoing panels with `overflow: clip`. This keeps the panel
+  stack in place when iOS scrolls a focused input into view.
+- The swipe uses the final pointer position and velocity, even when the browser
+  delivers the first movement at release. A forward fling at `velocityThreshold`
+  (default `0.35` px/ms) pops the panel, and a reverse fling at that speed
+  cancels. Slower releases pop once progress exceeds `commitThreshold`
+  (default `0.5`, halfway across the panel). Both directions mirror in RTL.
 - Once the axis locks to x, the dragged panel's scroller is frozen for the rest
   of the gesture, so a vertical drift cannot fight the pop.
 - `blurOnDrag` (on by default) blurs text entry when the swipe takes over, which
@@ -264,6 +272,7 @@ PopGesture notes:
       v-model="active"
       v-model:search="query"
       :items="items"
+      scrubbable
       :minimize="true"
       scroll-target="#feed"
       aria-label="Main tabs"
@@ -308,6 +317,12 @@ TabBar notes:
 - `items` is watched by REFERENCE. Mutating the array in place will not morph -
   pass a new array. Tabs whose `name` survives a swap travel to their new slot;
   the rest fade in or out.
+- `scrubbable` is off by default. Enable it to press an enabled tab and drag
+  across the expanded bar or rail. Each enabled tab highlights under the
+  pointer. Releasing focuses and activates that tab, including Search or More.
+  Releasing outside the tabs, over a disabled tab, or canceling the gesture
+  leaves the selection alone. Keyboard navigation still works, and tapping
+  the minimized bar expands it.
 - An item with `role: 'search'` turns that tab into the trigger that morphs the
   whole bar into a search field. `openSearch()` and `closeSearch()` do the same
   programmatically; call `openSearch()` synchronously from a user gesture so the

@@ -333,7 +333,7 @@ defineExpose<PopGestureExpose<TStep>>({
   position: relative;
   width: 100%;
   height: 100%;
-  overflow: hidden; // clips the outgoing panel at +100% and the parked shadow
+  overflow: clip; // Clips panels and shadows without letting iOS scroll the root on input focus.
 
   // Flex-child safety: a flex item's automatic minimum size is its content size, so in a `column`
   // parent it can refuse to shrink and let scrolling escape to the page. Measured here it is a
